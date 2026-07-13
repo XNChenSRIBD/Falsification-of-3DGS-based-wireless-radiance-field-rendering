@@ -1,0 +1,52 @@
+{
+  "checkpoint": "/home/xnchen/projects/sionna_c1_tx2000_grid200_norm100_benchmark/results/wrfgsplus/k0200/chkpnt30000.pth",
+  "iteration": 30000,
+  "num_test_samples": 1800,
+  "metric_definition": "Matches GSRF/PE-LRSF RFID evaluation: per-spectrum MSE, PSNR and skimage SSIM with data_range=1.0, then distribution statistics.",
+  "metrics": {
+    "MSE": {
+      "mean": 0.025186,
+      "std": 0.027355,
+      "min": 9.5e-05,
+      "p25": 0.003823,
+      "p50": 0.013934,
+      "p75": 0.038689,
+      "p90": 0.065188,
+      "p95": 0.086197,
+      "max": 0.138292
+    },
+    "PSNR_dB": {
+      "mean": 19.382731,
+      "std": 6.272346,
+      "min": 8.59202,
+      "p25": 14.124114,
+      "p50": 18.559204,
+      "p75": 24.175704,
+      "p90": 28.235933,
+      "p95": 30.269709,
+      "max": 40.215205
+    },
+    "SSIM": {
+      "mean": 0.677872,
+      "std": 0.161913,
+      "min": 0.221463,
+      "p25": 0.547438,
+      "p50": 0.675613,
+      "p75": 0.819354,
+      "p90": 0.894651,
+      "p95": 0.923926,
+      "max": 0.979507
+    },
+    "L1": {
+      "mean": 0.073244,
+      "std": 0.047776,
+      "min": 0.00593,
+      "p25": 0.031771,
+      "p50": 0.06291,
+      "p75": 0.106228,
+      "p90": 0.144154,
+      "p95": 0.165779,
+      "max": 0.214794
+    }
+  }
+}

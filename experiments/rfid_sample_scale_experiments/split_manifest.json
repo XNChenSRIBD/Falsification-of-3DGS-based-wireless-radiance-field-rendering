@@ -1,0 +1,161 @@
+{
+  "source_data": "/home/xnchen/projects/GSRF-repro/src/data/rfid",
+  "root": "/home/xnchen/projects/rfid_sample_scale_experiments",
+  "seed": 8371,
+  "sampling": "nested farthest-point sampling over box-normalized Tx coordinates within the original train pool",
+  "train_pool_count": 4898,
+  "fixed_test_count": 1225,
+  "train_pool_bbox_min": [
+    -0.8519999980926514,
+    -0.859000027179718,
+    0.8090000152587891
+  ],
+  "train_pool_bbox_max": [
+    0.7239999771118164,
+    0.4950000047683716,
+    1.6979999542236328
+  ],
+  "sizes": [
+    {
+      "tag": "k0050",
+      "train_count": 50,
+      "split_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/splits/k0050",
+      "pe_gsrf_data_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/pe_gsrf/k0050",
+      "wrf_run_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/wrf/k0050",
+      "diagnostics": {
+        "tag": "k0050",
+        "train_count": 50,
+        "test_count": 1225,
+        "bbox_full_train_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_full_train_max": [
+          0.7239999771118164,
+          0.4950000047683716,
+          1.6979999542236328
+        ],
+        "bbox_subset_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_subset_max": [
+          0.7239999771118164,
+          0.4909999966621399,
+          1.6740000247955322
+        ],
+        "bbox_span_ratio_xyz": [
+          1.0,
+          0.9970457553863525,
+          0.9730034470558167
+        ],
+        "grid_coverage": {
+          "bins": [
+            5,
+            5,
+            3
+          ],
+          "full_occupied_cells": 59,
+          "subset_occupied_cells": 44,
+          "coverage_ratio_of_full_occupied": 0.7457627118644068
+        }
+      }
+    },
+    {
+      "tag": "k0200",
+      "train_count": 200,
+      "split_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/splits/k0200",
+      "pe_gsrf_data_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/pe_gsrf/k0200",
+      "wrf_run_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/wrf/k0200",
+      "diagnostics": {
+        "tag": "k0200",
+        "train_count": 200,
+        "test_count": 1225,
+        "bbox_full_train_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_full_train_max": [
+          0.7239999771118164,
+          0.4950000047683716,
+          1.6979999542236328
+        ],
+        "bbox_subset_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_subset_max": [
+          0.7239999771118164,
+          0.4909999966621399,
+          1.690999984741211
+        ],
+        "bbox_span_ratio_xyz": [
+          1.0,
+          0.9970457553863525,
+          0.9921260476112366
+        ],
+        "grid_coverage": {
+          "bins": [
+            5,
+            5,
+            3
+          ],
+          "full_occupied_cells": 59,
+          "subset_occupied_cells": 54,
+          "coverage_ratio_of_full_occupied": 0.9152542372881356
+        }
+      }
+    },
+    {
+      "tag": "k4898_full",
+      "train_count": 4898,
+      "split_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/splits/k4898_full",
+      "pe_gsrf_data_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/pe_gsrf/k4898_full",
+      "wrf_run_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/data/wrf/k4898_full",
+      "diagnostics": {
+        "tag": "k4898_full",
+        "train_count": 4898,
+        "test_count": 1225,
+        "bbox_full_train_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_full_train_max": [
+          0.7239999771118164,
+          0.4950000047683716,
+          1.6979999542236328
+        ],
+        "bbox_subset_min": [
+          -0.8519999980926514,
+          -0.859000027179718,
+          0.8090000152587891
+        ],
+        "bbox_subset_max": [
+          0.7239999771118164,
+          0.4950000047683716,
+          1.6979999542236328
+        ],
+        "bbox_span_ratio_xyz": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "grid_coverage": {
+          "bins": [
+            5,
+            5,
+            3
+          ],
+          "full_occupied_cells": 59,
+          "subset_occupied_cells": 59,
+          "coverage_ratio_of_full_occupied": 1.0
+        }
+      }
+    }
+  ]
+}

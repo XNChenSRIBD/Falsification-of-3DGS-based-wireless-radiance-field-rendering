@@ -1,0 +1,19 @@
+{
+  "checkpoint": "/home/xnchen/projects/sionna_c1_tx2000_grid200_norm100_benchmark/results/gsrf/k0200/scale/chkpnt30000.pth",
+  "device": "cuda",
+  "sample_offset": 0,
+  "spectrum_name": "01460",
+  "output_shape_hw": [
+    90,
+    360
+  ],
+  "num_gaussians": 13888,
+  "warmup": 50,
+  "repeats": 300,
+  "cuda_event_ms_per_render": 13.610445149739583,
+  "wall_loop_ms_per_render": 13.581971661187708,
+  "wall_single_call_mean_ms": 14.257651329040527,
+  "wall_single_call_p50_ms": 14.252240180969238,
+  "cuda_event_renders_per_second": 73.47298262460825,
+  "wall_loop_renders_per_second": 73.62701270078726
+}

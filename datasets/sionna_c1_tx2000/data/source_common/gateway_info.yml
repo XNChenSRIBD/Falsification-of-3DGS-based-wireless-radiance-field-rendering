@@ -1,0 +1,23 @@
+dataset_name: sionna_munich_c1_tx2000_grid_norm100
+coordinate_preprocess:
+  type: norm100
+  formula: (xyz - grid_center_xyz_m) / 50.0
+  grid_center_xyz_m:
+  - -134.0
+  - -206.0
+  - 1.5
+  grid_scale_m: 50.0
+  raw_rx_position_xyz_m:
+  - -160.0
+  - -251.0333251953125
+  - 1.5
+gateway1:
+  position:
+  - -0.5199999809265137
+  - -0.9006664752960205
+  - 0.0
+  orientation:
+  - 0.0
+  - 0.0
+  - 0.5
+  - 0.8660254037844386

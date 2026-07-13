@@ -1,0 +1,408 @@
+{
+  "k0050/KNN-COEF": {
+    "method": "KNN-COEF",
+    "tag": "k0050",
+    "rank": 50,
+    "num_train": 50,
+    "num_test_samples": 1225,
+    "split": "rfid_sample_scale_experiments data/pe_gsrf train_index/test_index",
+    "metrics": {
+      "MSE": {
+        "mean": 0.0234827856046866,
+        "std": 0.015144615047667231,
+        "min": 0.00033716186516077873,
+        "p25": 0.014391227563174899,
+        "p50": 0.019212097563417053,
+        "p75": 0.02697846648096486,
+        "p90": 0.04400019035827391,
+        "p95": 0.05563797302914169,
+        "max": 0.11833019878763977
+      },
+      "PSNR_dB": {
+        "mean": 17.09291297452553,
+        "std": 2.8019271909740278,
+        "min": 9.269044058949486,
+        "p25": 15.68982740275047,
+        "p50": 17.164252165809582,
+        "p75": 18.41902159421642,
+        "p90": 19.90703444834306,
+        "p95": 20.99419668883591,
+        "max": 34.72161552335607
+      },
+      "SSIM": {
+        "mean": 0.6444577815875102,
+        "std": 0.10846559585273186,
+        "min": 0.1870454977704286,
+        "p25": 0.5889879315748574,
+        "p50": 0.6562987054052077,
+        "p75": 0.7112635051465527,
+        "p90": 0.760371631867473,
+        "p95": 0.7925234064838742,
+        "max": 0.986044889674305
+      }
+    },
+    "timing": {
+      "method": "KNN-COEF",
+      "tag": "k0050",
+      "rank": 50,
+      "num_train": 50,
+      "num_test": 1225,
+      "k_neighbors": 4,
+      "output_shape_hw": [
+        90,
+        360
+      ],
+      "warmup": 50,
+      "repeats": 1000,
+      "cpu_wall_ms_per_tx": 0.1289999659638852,
+      "note": "CPU timing with precomputed SVD basis, KDTree, and train coefficients; includes one KDTree query and one coefficient-to-canvas reconstruction."
+    }
+  },
+  "k0050/WRF-GS+": {
+    "summary": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/wrfgsplus/k0050/chkpnt30000.pth",
+      "iteration": 30000,
+      "num_test_samples": 1225,
+      "metric_definition": "Matches GSRF/PE-LRSF RFID evaluation: per-spectrum MSE, PSNR and skimage SSIM with data_range=1.0, then distribution statistics.",
+      "metrics": {
+        "MSE": {
+          "mean": 0.02626,
+          "std": 0.01875,
+          "min": 0.000501,
+          "p25": 0.014837,
+          "p50": 0.020833,
+          "p75": 0.030486,
+          "p90": 0.051054,
+          "p95": 0.063764,
+          "max": 0.133465
+        },
+        "PSNR_dB": {
+          "mean": 16.760626,
+          "std": 3.033288,
+          "min": 8.746317,
+          "p25": 15.158981,
+          "p50": 16.812518,
+          "p75": 18.286519,
+          "p90": 19.890138,
+          "p95": 21.018832,
+          "max": 33.000631
+        },
+        "SSIM": {
+          "mean": 0.603079,
+          "std": 0.118669,
+          "min": 0.184372,
+          "p25": 0.53762,
+          "p50": 0.621803,
+          "p75": 0.671856,
+          "p90": 0.725896,
+          "p95": 0.761656,
+          "max": 0.97497
+        },
+        "L1": {
+          "mean": 0.121388,
+          "std": 0.041181,
+          "min": 0.017671,
+          "p25": 0.096159,
+          "p50": 0.113348,
+          "p75": 0.138871,
+          "p90": 0.178743,
+          "p95": 0.201503,
+          "max": 0.302075
+        }
+      }
+    },
+    "timing": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/wrfgsplus/k0050/chkpnt30000.pth",
+      "checkpoint_iteration": 30000,
+      "device": "cuda",
+      "sample_offset": 0,
+      "num_gaussians": 43509,
+      "output_shape": [
+        90,
+        360
+      ],
+      "warmup": 50,
+      "repeats": 300,
+      "include_magnitude": true,
+      "cuda_event_ms_per_tx": 8.67930419921875,
+      "single_call_event_mean_ms": 8.715040664672852,
+      "single_call_event_p50_ms": 8.713535785675049,
+      "spectra_per_second": 115.21660919431916,
+      "note": "WRF-GSplus checkpoint does not include trained deform weights in the public training script; this benchmarks the same forward graph with a freshly initialized DeformModel."
+    }
+  },
+  "k0050/GSRF": {
+    "summary": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/gsrf/k0050/scale/chkpnt30000.pth",
+      "num_test_samples": 1225,
+      "metrics": {
+        "PSNR_dB": {
+          "mean": 15.626034,
+          "std": 2.813653,
+          "min": 8.499747,
+          "p25": 14.100236,
+          "p50": 15.676162,
+          "p75": 17.053897,
+          "p90": 18.197048,
+          "p95": 19.474658,
+          "max": 32.706737
+        },
+        "MSE": {
+          "mean": 0.032666,
+          "std": 0.019715,
+          "min": 0.000536,
+          "p25": 0.019707,
+          "p50": 0.027063,
+          "p75": 0.038902,
+          "p90": 0.060682,
+          "p95": 0.073358,
+          "max": 0.141262
+        },
+        "SSIM": {
+          "mean": 0.545706,
+          "std": 0.116038,
+          "min": 0.126808,
+          "p25": 0.486426,
+          "p50": 0.55218,
+          "p75": 0.6043,
+          "p90": 0.664356,
+          "p95": 0.72018,
+          "max": 0.977117
+        },
+        "LPIPS": {
+          "mean": 0.269122,
+          "std": 0.056045,
+          "min": 0.01338,
+          "p25": 0.246421,
+          "p50": 0.276097,
+          "p75": 0.302886,
+          "p90": 0.325945,
+          "p95": 0.342086,
+          "max": 0.426963
+        }
+      }
+    },
+    "timing": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/gsrf/k0050/scale/chkpnt30000.pth",
+      "device": "cuda",
+      "sample_offset": 0,
+      "spectrum_name": "05367",
+      "output_shape_hw": [
+        90,
+        360
+      ],
+      "num_gaussians": 17539,
+      "warmup": 50,
+      "repeats": 300,
+      "cuda_event_ms_per_render": 13.943722330729166,
+      "wall_loop_ms_per_render": 13.383904743629197,
+      "wall_single_call_mean_ms": 13.940720558166504,
+      "wall_single_call_p50_ms": 13.889458656311035,
+      "cuda_event_renders_per_second": 71.71686127141248,
+      "wall_loop_renders_per_second": 74.7166106719345
+    }
+  },
+  "k0200/KNN-COEF": {
+    "method": "KNN-COEF",
+    "tag": "k0200",
+    "rank": 64,
+    "num_train": 200,
+    "num_test_samples": 1225,
+    "split": "rfid_sample_scale_experiments data/pe_gsrf train_index/test_index",
+    "metrics": {
+      "MSE": {
+        "mean": 0.017012606927421122,
+        "std": 0.01436635887774396,
+        "min": 0.00041593102037042624,
+        "p25": 0.007780366688578096,
+        "p50": 0.012962699031201827,
+        "p75": 0.02218935349100926,
+        "p90": 0.034309597820568374,
+        "p95": 0.046631250720243184,
+        "max": 0.11817759034706905
+      },
+      "PSNR_dB": {
+        "mean": 19.159872427345736,
+        "std": 3.8619012150129493,
+        "min": 9.274648695741577,
+        "p25": 16.538553511874362,
+        "p50": 18.87304562329878,
+        "p75": 21.089999342348303,
+        "p90": 24.077194244711333,
+        "p95": 26.642259296516574,
+        "max": 33.809786884994175
+      },
+      "SSIM": {
+        "mean": 0.7224069736974955,
+        "std": 0.12916104573062348,
+        "min": 0.28533798381384556,
+        "p25": 0.6460783982381476,
+        "p50": 0.7356501701388868,
+        "p75": 0.8107983317714172,
+        "p90": 0.8854063148597524,
+        "p95": 0.9226026346565449,
+        "max": 0.9699470562778872
+      }
+    },
+    "timing": {
+      "method": "KNN-COEF",
+      "tag": "k0200",
+      "rank": 64,
+      "num_train": 200,
+      "num_test": 1225,
+      "k_neighbors": 4,
+      "output_shape_hw": [
+        90,
+        360
+      ],
+      "warmup": 50,
+      "repeats": 1000,
+      "cpu_wall_ms_per_tx": 0.12643963005393744,
+      "note": "CPU timing with precomputed SVD basis, KDTree, and train coefficients; includes one KDTree query and one coefficient-to-canvas reconstruction."
+    }
+  },
+  "k0200/WRF-GS+": {
+    "summary": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/wrfgsplus/k0200/chkpnt30000.pth",
+      "iteration": 30000,
+      "num_test_samples": 1225,
+      "metric_definition": "Matches GSRF/PE-LRSF RFID evaluation: per-spectrum MSE, PSNR and skimage SSIM with data_range=1.0, then distribution statistics.",
+      "metrics": {
+        "MSE": {
+          "mean": 0.02102,
+          "std": 0.017332,
+          "min": 0.000655,
+          "p25": 0.009576,
+          "p50": 0.01692,
+          "p75": 0.02602,
+          "p90": 0.042383,
+          "p95": 0.056014,
+          "max": 0.121772
+        },
+        "PSNR_dB": {
+          "mean": 18.15836,
+          "std": 3.722514,
+          "min": 9.144524,
+          "p25": 15.846966,
+          "p50": 17.716058,
+          "p75": 20.188087,
+          "p90": 23.269469,
+          "p95": 25.127683,
+          "max": 31.836768
+        },
+        "SSIM": {
+          "mean": 0.669396,
+          "std": 0.132844,
+          "min": 0.230123,
+          "p25": 0.593319,
+          "p50": 0.670603,
+          "p75": 0.755087,
+          "p90": 0.849605,
+          "p95": 0.893139,
+          "max": 0.952389
+        },
+        "L1": {
+          "mean": 0.106294,
+          "std": 0.043219,
+          "min": 0.020627,
+          "p25": 0.0768,
+          "p50": 0.101883,
+          "p75": 0.126441,
+          "p90": 0.163832,
+          "p95": 0.190395,
+          "max": 0.266688
+        }
+      }
+    },
+    "timing": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/wrfgsplus/k0200/chkpnt30000.pth",
+      "checkpoint_iteration": 30000,
+      "device": "cuda",
+      "sample_offset": 0,
+      "num_gaussians": 58398,
+      "output_shape": [
+        90,
+        360
+      ],
+      "warmup": 50,
+      "repeats": 300,
+      "include_magnitude": true,
+      "cuda_event_ms_per_tx": 11.85773193359375,
+      "single_call_event_mean_ms": 11.92557502746582,
+      "single_call_event_p50_ms": 11.916287899017334,
+      "spectra_per_second": 84.3331596295353,
+      "note": "WRF-GSplus checkpoint does not include trained deform weights in the public training script; this benchmarks the same forward graph with a freshly initialized DeformModel."
+    }
+  },
+  "k0200/GSRF": {
+    "summary": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/gsrf/k0200/scale/chkpnt30000.pth",
+      "num_test_samples": 1225,
+      "metrics": {
+        "PSNR_dB": {
+          "mean": 17.940813,
+          "std": 4.014417,
+          "min": 8.96288,
+          "p25": 15.322272,
+          "p50": 17.579724,
+          "p75": 19.902069,
+          "p90": 23.052457,
+          "p95": 25.82229,
+          "max": 33.348738
+        },
+        "MSE": {
+          "mean": 0.022767,
+          "std": 0.018767,
+          "min": 0.000463,
+          "p25": 0.010228,
+          "p50": 0.017459,
+          "p75": 0.029361,
+          "p90": 0.047121,
+          "p95": 0.060371,
+          "max": 0.126973
+        },
+        "SSIM": {
+          "mean": 0.648673,
+          "std": 0.150656,
+          "min": 0.171228,
+          "p25": 0.5582,
+          "p50": 0.650146,
+          "p75": 0.742092,
+          "p90": 0.852014,
+          "p95": 0.921918,
+          "max": 0.977825
+        },
+        "LPIPS": {
+          "mean": 0.205476,
+          "std": 0.076147,
+          "min": 0.014944,
+          "p25": 0.159682,
+          "p50": 0.21552,
+          "p75": 0.26107,
+          "p90": 0.294944,
+          "p95": 0.312589,
+          "max": 0.384379
+        }
+      }
+    },
+    "timing": {
+      "checkpoint": "/home/xnchen/projects/rfid_sample_scale_experiments/results/gsrf/k0200/scale/chkpnt30000.pth",
+      "device": "cuda",
+      "sample_offset": 0,
+      "spectrum_name": "01252",
+      "output_shape_hw": [
+        90,
+        360
+      ],
+      "num_gaussians": 29160,
+      "warmup": 50,
+      "repeats": 300,
+      "cuda_event_ms_per_render": 19.168546549479167,
+      "wall_loop_ms_per_render": 18.925800297098856,
+      "wall_single_call_mean_ms": 19.637126922607422,
+      "wall_single_call_p50_ms": 19.496517181396484,
+      "cuda_event_renders_per_second": 52.16879628399219,
+      "wall_loop_renders_per_second": 52.837924119557066
+    }
+  }
+}

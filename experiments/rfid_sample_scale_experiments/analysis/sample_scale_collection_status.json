@@ -1,0 +1,11 @@
+{
+  "root": "/home/xnchen/projects/rfid_sample_scale_experiments",
+  "output_dir": "/home/xnchen/projects/rfid_sample_scale_experiments/analysis",
+  "completed_rows": 18,
+  "expected_rows": 18,
+  "methods": [
+    "GSRF",
+    "PE-LRSF",
+    "WRF-GSplus"
+  ]
+}

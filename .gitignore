@@ -1,0 +1,14 @@
+_staging/
+workdirs/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+**/build/
+**/third_party/glm/doc/
+**/logs/
+**/outputs/
+*.pth
+*.pt
+*.ckpt
+events.out.tfevents.*
+.DS_Store
