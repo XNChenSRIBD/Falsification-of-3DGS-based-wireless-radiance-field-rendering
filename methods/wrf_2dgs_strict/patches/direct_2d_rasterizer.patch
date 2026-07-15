@@ -1,0 +1,979 @@
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu b/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu
+index dc9e86d..7b121b3 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu
+@@ -679,6 +679,77 @@ void BACKWARD::render(
+ 		);
+ }
+ 
++__global__ void preprocess2DBackwardCUDA(
++	int P,
++	const int* radii,
++	const float* cov2D_precomp,
++	const float3* dL_dmean2D,
++	const float* dL_dconics,
++	glm::vec3* dL_dmeans,
++	float* dL_dcov2D)
++{
++	auto idx = cg::this_grid().thread_rank();
++	if (idx >= P || !(radii[idx] > 0))
++		return;
++
++	// BACKWARD::render stores gradients with respect to normalized screen
++	// coordinates, so the direct 2D path only has to copy x/y.
++	dL_dmeans[idx] = glm::vec3(
++		dL_dmean2D[idx].x,
++		dL_dmean2D[idx].y,
++		0.0f);
++
++	const float* packed_cov = cov2D_precomp + 6 * idx;
++	float a = packed_cov[0] + 0.3f;
++	float b = packed_cov[1];
++	float c = packed_cov[2] + 0.3f;
++	float denom = a * c - b * b;
++	float denom2inv = 1.0f / (denom * denom + 1.0e-7f);
++	float3 dL_dconic = {
++		dL_dconics[4 * idx],
++		dL_dconics[4 * idx + 1],
++		dL_dconics[4 * idx + 3]
++	};
++
++	float dL_da = denom2inv * (
++		-c * c * dL_dconic.x
++		+ 2.0f * b * c * dL_dconic.y
++		+ (denom - a * c) * dL_dconic.z);
++	float dL_dc = denom2inv * (
++		-a * a * dL_dconic.z
++		+ 2.0f * a * b * dL_dconic.y
++		+ (denom - a * c) * dL_dconic.x);
++	float dL_db = denom2inv * 2.0f * (
++		b * c * dL_dconic.x
++		- (denom + 2.0f * b * b) * dL_dconic.y
++		+ a * b * dL_dconic.z);
++
++	dL_dcov2D[6 * idx] = dL_da;
++	dL_dcov2D[6 * idx + 1] = dL_db;
++	dL_dcov2D[6 * idx + 2] = dL_dc;
++}
++
++void BACKWARD::preprocess2D(
++	int P,
++	const float3* means2D_with_depth,
++	const int* radii,
++	const float* cov2D_precomp,
++	const float3* dL_dmean2D,
++	const float* dL_dconics,
++	glm::vec3* dL_dmeans,
++	float* dL_dcov2D)
++{
++	(void)means2D_with_depth;
++	preprocess2DBackwardCUDA << <(P + 255) / 256, 256 >> > (
++		P,
++		radii,
++		cov2D_precomp,
++		dL_dmean2D,
++		dL_dconics,
++		dL_dmeans,
++		dL_dcov2D);
++}
++
+ void BACKWARD::preprocess(
+ 	int P, int D, int M,
+ 	const float3* means3D,
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h b/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h
+index e418121..e413d19 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h
+@@ -62,6 +62,16 @@ namespace BACKWARD
+ 		glm::vec4* dL_drot,
+ 		float3* dpx_dt,
+ 		float3* dpy_dt);
++
++	void preprocess2D(
++		int P,
++		const float3* means2D_with_depth,
++		const int* radii,
++		const float* cov2D_precomp,
++		const float3* dL_dmean2D,
++		const float* dL_dconics,
++		glm::vec3* dL_dmeans,
++		float* dL_dcov2D);
+ }
+ 
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.cu b/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.cu
+index b7d10ae..d881b15 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.cu
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.cu
+@@ -416,6 +416,59 @@ renderDepthCUDA(
+ 	}
+ }
+ 
++// Direct 2D preprocessing. The first two entries of each point are normalized
++// screen coordinates; the third entry is unused. Covariance is packed as
++// (xx, xy, yy, 0, 0, 0).
++__global__ void preprocess2DCUDA(
++	int P,
++	const float* means2D_with_depth,
++	const float* opacities,
++	const float* cov2D_precomp,
++	const int W, const int H,
++	int* radii,
++	float2* points_xy_image,
++	float4* conic_opacity,
++	const dim3 grid,
++	uint32_t* tiles_touched)
++{
++	auto idx = cg::this_grid().thread_rank();
++	if (idx >= P)
++		return;
++
++	radii[idx] = 0;
++	tiles_touched[idx] = 0;
++
++	const float* packed_cov = cov2D_precomp + 6 * idx;
++	float3 cov = {
++		packed_cov[0] + 0.3f,
++		packed_cov[1],
++		packed_cov[2] + 0.3f
++	};
++	float det = cov.x * cov.z - cov.y * cov.y;
++	if (det <= 1.0e-12f)
++		return;
++
++	float det_inv = 1.0f / det;
++	float3 conic = { cov.z * det_inv, -cov.y * det_inv, cov.x * det_inv };
++	float mid = 0.5f * (cov.x + cov.z);
++	float lambda1 = mid + sqrtf(max(0.1f, mid * mid - det));
++	float my_radius = ceilf(3.0f * sqrtf(max(lambda1, 0.0f)));
++
++	float2 point_image = {
++		ndc2Pix(means2D_with_depth[3 * idx], W),
++		ndc2Pix(means2D_with_depth[3 * idx + 1], H)
++	};
++	uint2 rect_min, rect_max;
++	getRect(point_image, my_radius, rect_min, rect_max, grid);
++	if ((rect_max.x - rect_min.x) * (rect_max.y - rect_min.y) == 0)
++		return;
++
++	radii[idx] = (int)my_radius;
++	points_xy_image[idx] = point_image;
++	conic_opacity[idx] = { conic.x, conic.y, conic.z, opacities[idx] };
++	tiles_touched[idx] = (rect_max.y - rect_min.y) * (rect_max.x - rect_min.x);
++}
++
+ // Perform initial steps for each Gaussian prior to rasterization.
+ template<int C>
+ __global__ void preprocessCUDA(int P/*3D Gaus number*/, int D/*active_sh_degree_, range{0,1,2,3}*/, int M/*Sum of dc and rest harmonics (1+15)*/,
+@@ -636,4 +689,29 @@ void FORWARD::preprocess(int P, int D, int M,
+ 		tiles_touched,
+ 		prefiltered
+ 		);
+-}
+\ No newline at end of file
++}
++
++void FORWARD::preprocess2D(
++	int P,
++	const float* means2D_with_depth,
++	const float* opacities,
++	const float* cov2D_precomp,
++	const int W, const int H,
++	int* radii,
++	float2* points_xy_image,
++	float4* conic_opacity,
++	const dim3 grid,
++	uint32_t* tiles_touched)
++{
++	preprocess2DCUDA << <(P + 255) / 256, 256 >> > (
++		P,
++		means2D_with_depth,
++		opacities,
++		cov2D_precomp,
++		W, H,
++		radii,
++		points_xy_image,
++		conic_opacity,
++		grid,
++		tiles_touched);
++}
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.h b/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.h
+index 911481f..dee4f0f 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.h
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.h
+@@ -77,6 +77,20 @@ namespace FORWARD
+ 		uint32_t* tiles_touched,
+ 		bool prefiltered);
+ 
++	// Direct 2D path: means are normalized screen coordinates and the
++	// first three covariance entries are (xx, xy, yy).
++	void preprocess2D(
++		int P,
++		const float* means2D_with_depth,
++		const float* opacities,
++		const float* cov2D_precomp,
++		const int W, const int H,
++		int* radii,
++		float2* points_xy_image,
++		float4* conic_opacity,
++		const dim3 grid,
++		uint32_t* tiles_touched);
++
+ 	// // Main rasterization method.
+ 	// void renderLonlat(
+ 	// 	const dim3 grid, dim3 block,
+@@ -93,4 +107,4 @@ namespace FORWARD
+ }
+ 
+ 
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer.h b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer.h
+index 870a224..27d475f 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer.h
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer.h
+@@ -45,6 +45,7 @@ namespace CudaRasterizer
+ 			const float* viewmatrix,
+ 			const float* cam_pos,
+ 			const bool prefiltered,
++			const bool preprojected_2d,
+ 			float* out_color,
+ 			int* radii = nullptr);
+ 
+@@ -77,8 +78,9 @@ namespace CudaRasterizer
+ 			float* dL_dscale,
+ 			float* dL_drot,
+ 			float* dpx_dt,
+-			float* dpy_dt);
++			float* dpy_dt,
++			const bool preprojected_2d);
+ 	};
+ };
+ 
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.cu b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.cu
+index 812482c..ef6bf30 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.cu
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.cu
+@@ -89,7 +89,8 @@ __global__ void duplicateWithKeys(
+ 	uint64_t* gaussian_keys_unsorted,   // Output: (unsorted) instance key
+ 	uint32_t* gaussian_values_unsorted, // Output: (unsorted) instance Gaus idx
+ 	int* radii,              // Input: image space Radius
+-	dim3 grid /*Input: dimension shape of the tile grid (number of grids)*/)
++	dim3 grid, /*Input: dimension shape of the tile grid (number of grids)*/
++	bool tile_only)
+ {
+ 	auto idx = cg::this_grid().thread_rank();
+ 	if (idx >= P)
+@@ -119,8 +120,11 @@ __global__ void duplicateWithKeys(
+ 			for (int x = rect_min.x; x < rect_max.x; x++)
+ 			{
+ 				uint64_t key = y * grid.x + x;
+-				key <<= 32;
+-				key |= *((uint32_t*)&depths[idx]);
++				if (!tile_only)
++				{
++					key <<= 32;
++					key |= *((uint32_t*)&depths[idx]);
++				}
+ 				gaussian_keys_unsorted[off] = key;
+ 				gaussian_values_unsorted[off] = idx;
+ 				off++;
+@@ -132,7 +136,11 @@ __global__ void duplicateWithKeys(
+ // Check keys to see if it is at the start/end of one tile's range in 
+ // the full sorted list. If yes, write start/end of this tile. 
+ // Run once per instanced (duplicated) Gaussian ID.
+-__global__ void identifyTileRanges(int L, uint64_t* point_list_keys, uint2* ranges)
++__global__ void identifyTileRanges(
++	int L,
++	uint64_t* point_list_keys,
++	uint2* ranges,
++	bool tile_only)
+ {
+ 	auto idx = cg::this_grid().thread_rank();
+ 	if (idx >= L)
+@@ -140,12 +148,15 @@ __global__ void identifyTileRanges(int L, uint64_t* point_list_keys, uint2* rang
+ 
+ 	// Read tile ID from key. Update start/end of tile range if at limit.
+ 	uint64_t key = point_list_keys[idx];
+-	uint32_t currtile = key >> 32;
++	uint32_t currtile = tile_only ? (uint32_t)key : (uint32_t)(key >> 32);
+ 	if (idx == 0)
+ 		ranges[currtile].x = 0;
+ 	else
+ 	{
+-		uint32_t prevtile = point_list_keys[idx - 1] >> 32;
++		uint64_t previous_key = point_list_keys[idx - 1];
++		uint32_t prevtile = tile_only
++			? (uint32_t)previous_key
++			: (uint32_t)(previous_key >> 32);
+ 		if (currtile != prevtile)
+ 		{
+ 			ranges[prevtile].y = idx;
+@@ -156,6 +167,122 @@ __global__ void identifyTileRanges(int L, uint64_t* point_list_keys, uint2* rang
+ 		ranges[currtile].y = L;
+ }
+ 
++__forceinline__ __device__ bool gaussianTouchesTile(
++	int gaussian_id,
++	uint32_t tile_id,
++	const float2* points_xy,
++	const int* radii,
++	dim3 grid)
++{
++	if (radii[gaussian_id] <= 0)
++		return false;
++	uint2 rect_min, rect_max;
++	getRect(points_xy[gaussian_id], radii[gaussian_id], rect_min, rect_max, grid);
++	uint32_t tile_x = tile_id % grid.x;
++	uint32_t tile_y = tile_id / grid.x;
++	return tile_x >= rect_min.x && tile_x < rect_max.x
++		&& tile_y >= rect_min.y && tile_y < rect_max.y;
++}
++
++__global__ void countTileOverlaps2D(
++	int P,
++	const float2* points_xy,
++	const int* radii,
++	dim3 grid,
++	uint2* ranges)
++{
++	uint32_t tile_id = blockIdx.x;
++	uint32_t tile_count = grid.x * grid.y;
++	if (tile_id >= tile_count)
++		return;
++
++	__shared__ uint32_t partial_counts[BLOCK_SIZE];
++	uint32_t local_count = 0;
++	for (int gaussian_id = threadIdx.x; gaussian_id < P; gaussian_id += blockDim.x)
++		local_count += gaussianTouchesTile(gaussian_id, tile_id, points_xy, radii, grid);
++	partial_counts[threadIdx.x] = local_count;
++	__syncthreads();
++
++	for (uint32_t stride = blockDim.x >> 1; stride > 0; stride >>= 1)
++	{
++		if (threadIdx.x < stride)
++			partial_counts[threadIdx.x] += partial_counts[threadIdx.x + stride];
++		__syncthreads();
++	}
++	if (threadIdx.x == 0)
++		ranges[tile_id] = { 0, partial_counts[0] };
++}
++
++__global__ void prefixTileRanges2D(uint32_t tile_count, uint2* ranges)
++{
++	if (blockIdx.x != 0 || threadIdx.x != 0)
++		return;
++	uint32_t offset = 0;
++	for (uint32_t tile_id = 0; tile_id < tile_count; ++tile_id)
++	{
++		uint32_t count = ranges[tile_id].y;
++		ranges[tile_id] = { offset, offset + count };
++		offset += count;
++	}
++}
++
++__global__ void fillTilePointList2D(
++	int P,
++	const float2* points_xy,
++	const int* radii,
++	dim3 grid,
++	const uint2* ranges,
++	uint32_t* point_list)
++{
++	uint32_t tile_id = blockIdx.x;
++	uint32_t tile_count = grid.x * grid.y;
++	if (tile_id >= tile_count)
++		return;
++
++	constexpr uint32_t warp_count = BLOCK_SIZE / 32;
++	__shared__ uint32_t warp_counts[warp_count];
++	__shared__ uint32_t warp_offsets[warp_count];
++	__shared__ uint32_t chunk_base;
++	__shared__ uint32_t next_base;
++	if (threadIdx.x == 0)
++		next_base = ranges[tile_id].x;
++	__syncthreads();
++
++	uint32_t lane = threadIdx.x & 31;
++	uint32_t warp = threadIdx.x >> 5;
++	for (int chunk_start = 0; chunk_start < P; chunk_start += blockDim.x)
++	{
++		int gaussian_id = chunk_start + threadIdx.x;
++		bool touches = gaussian_id < P
++			&& gaussianTouchesTile(gaussian_id, tile_id, points_xy, radii, grid);
++		uint32_t ballot = __ballot_sync(0xffffffffu, touches);
++		if (lane == 0)
++			warp_counts[warp] = __popc(ballot);
++		__syncthreads();
++
++		if (threadIdx.x == 0)
++		{
++			uint32_t offset = 0;
++			for (uint32_t warp_id = 0; warp_id < warp_count; ++warp_id)
++			{
++				warp_offsets[warp_id] = offset;
++				offset += warp_counts[warp_id];
++			}
++			chunk_base = next_base;
++			next_base += offset;
++		}
++		__syncthreads();
++
++		if (touches)
++		{
++			uint32_t lower_lane_mask = lane == 0 ? 0u : ((1u << lane) - 1u);
++			uint32_t local_rank = warp_offsets[warp] + __popc(ballot & lower_lane_mask);
++			point_list[chunk_base + local_rank] = gaussian_id;
++		}
++		__syncthreads();
++	}
++}
++
+ // Mark Gaussians as visible/invisible, based on view frustum testing
+ void CudaRasterizer::Rasterizer::markVisible(
+ 	int P,
+@@ -189,6 +316,23 @@ CudaRasterizer::GeometryState CudaRasterizer::GeometryState::fromChunk(char*& ch
+ 	return geom;
+ }
+ 
++CudaRasterizer::GeometryState CudaRasterizer::GeometryState::fromChunk2D(
++	char*& chunk,
++	size_t P)
++{
++	GeometryState geom{};
++	obtain(chunk, geom.internal_radii, P, 128);
++	obtain(chunk, geom.means2D, P, 128);
++	obtain(chunk, geom.conic_opacity, P, 128);
++	obtain(chunk, geom.tiles_touched, P, 128);
++	cub::DeviceScan::InclusiveSum(
++		nullptr, geom.scan_size,
++		geom.tiles_touched, geom.tiles_touched, P);
++	obtain(chunk, geom.scanning_space, geom.scan_size, 128);
++	obtain(chunk, geom.point_offsets, P, 128);
++	return geom;
++}
++
+ /**
+  * Create a new ImageState object to hold the data of N pixels
+  * Inner layer: all pixels of the same kind of data are placed under one pointer (continuous); outer layer: different data occupy memory blocks that are also continuous
+@@ -206,7 +350,11 @@ CudaRasterizer::ImageState CudaRasterizer::ImageState::fromChunk(char*& chunk, s
+  * Create a new BinningState object that holds data for num_rendered actual equivalent rendered points.
+  * Inner: same data for all points under one pointer (contiguous); outer: different data occupies also contiguous memory blocks
+  */
+-CudaRasterizer::BinningState CudaRasterizer::BinningState::fromChunk(char*& chunk, size_t P)
++CudaRasterizer::BinningState CudaRasterizer::BinningState::fromChunk(
++	char*& chunk,
++	size_t P,
++	int begin_bit,
++	int end_bit)
+ {
+ 	BinningState binning;
+ 	obtain(chunk, binning.point_list, P, 128);
+@@ -216,11 +364,21 @@ CudaRasterizer::BinningState CudaRasterizer::BinningState::fromChunk(char*& chun
+ 	cub::DeviceRadixSort::SortPairs(
+ 		nullptr, binning.sorting_size,
+ 		binning.point_list_keys_unsorted, binning.point_list_keys,
+-		binning.point_list_unsorted, binning.point_list, P);
++		binning.point_list_unsorted, binning.point_list, P,
++		begin_bit, end_bit);
+ 	obtain(chunk, binning.list_sorting_space, binning.sorting_size, 128);
+ 	return binning;
+ }
+ 
++CudaRasterizer::BinningState CudaRasterizer::BinningState::fromChunk2D(
++	char*& chunk,
++	size_t P)
++{
++	BinningState binning{};
++	obtain(chunk, binning.point_list, P, 128);
++	return binning;
++}
++
+ 
+ 
+ // Forward rendering procedure for differentiable rasterization
+@@ -244,14 +402,22 @@ int CudaRasterizer::Rasterizer::forward(
+ 	const float* viewmatrix,
+ 	const float* cam_pos,
+ 	const bool prefiltered,
++	const bool preprojected_2d,
+ 	float* out_color,
+ 	int* radii)
+ // int* radii_x)
+ {
+ 	// The space required for P 3D points (number of chars, i.e. bytes) is first calculated, then space is allocated via the resize_ interface of the incoming torch Tensor, and finally the location of each member pointer of State is divided on this space
+-	size_t chunk_size = required<GeometryState>(P);
++	char* geometry_size_ptr = nullptr;
++	if (preprojected_2d)
++		GeometryState::fromChunk2D(geometry_size_ptr, P);
++	else
++		GeometryState::fromChunk(geometry_size_ptr, P);
++	size_t chunk_size = (size_t)geometry_size_ptr + 128;
+ 	char* chunkptr = geometryBuffer(chunk_size);
+-	GeometryState geomState = GeometryState::fromChunk(chunkptr, P);
++	GeometryState geomState = preprojected_2d
++		? GeometryState::fromChunk2D(chunkptr, P)
++		: GeometryState::fromChunk(chunkptr, P);
+ 
+ 	// If no radii then use the built-in (but in practice always get a tensor passed in from outside)
+ 	if (radii == nullptr)
+@@ -278,31 +444,48 @@ int CudaRasterizer::Rasterizer::forward(
+ 
+ 	// Run preprocessing per-Gaussian (transformation, bounding, conversion of SHs to RGB)
+ 	// Calculate covariance, range frame in 2D image space for each 3D Gaus point, and SH to RGB (calculate color in image space)
+-	FORWARD::preprocess(
+-		P, D, M,
+-		means3D,
+-		(glm::vec3*)scales,
+-		scale_modifier,
+-		(glm::vec4*)rotations,
+-		opacities,
+-		shs,
+-		geomState.clamped,
+-		cov3D_precomp,
+-		colors_precomp,
+-		viewmatrix,
+-		(glm::vec3*)cam_pos,
+-		width, height,
+-		radii,
+-// radii_x,
+-		geomState.means2D,
+-		geomState.depths,
+-		geomState.cov3D,
+-		geomState.rgb,
+-		geomState.conic_opacity,
+-		tile_grid,
+-		geomState.tiles_touched,
+-		prefiltered
+-	);
++	if (preprojected_2d)
++	{
++		if (cov3D_precomp == nullptr || colors_precomp == nullptr)
++			throw std::runtime_error("Direct 2D rasterization requires packed 2D covariance and precomputed colors");
++		FORWARD::preprocess2D(
++			P,
++			means3D,
++			opacities,
++			cov3D_precomp,
++			width, height,
++			radii,
++			geomState.means2D,
++			geomState.conic_opacity,
++			tile_grid,
++			geomState.tiles_touched);
++	}
++	else
++	{
++		FORWARD::preprocess(
++			P, D, M,
++			means3D,
++			(glm::vec3*)scales,
++			scale_modifier,
++			(glm::vec4*)rotations,
++			opacities,
++			shs,
++			geomState.clamped,
++			cov3D_precomp,
++			colors_precomp,
++			viewmatrix,
++			(glm::vec3*)cam_pos,
++			width, height,
++			radii,
++			geomState.means2D,
++			geomState.depths,
++			geomState.cov3D,
++			geomState.rgb,
++			geomState.conic_opacity,
++			tile_grid,
++			geomState.tiles_touched,
++			prefiltered);
++	}
+ 
+ 	// Compute prefix sum over full list of touched tile counts by Gaussians
+ 	// E.g., [2, 3, 0, 2, 1] -> [2, 5, 5, 7, 8]
+@@ -315,57 +498,54 @@ int CudaRasterizer::Rasterizer::forward(
+ 	//num_rendered = Cumulative number of tile points covered by all Gaus up to the last Gaus (total number of equivalent points to be calculated for the full rendering)
+ 	int num_rendered;
+ 	cudaMemcpy(&num_rendered, geomState.point_offsets + P - 1, sizeof(int), cudaMemcpyDeviceToHost);
+-	// binning存放参与渲染的等效点云
+-	size_t binning_chunk_size = required<BinningState>(num_rendered);
+-	char* binning_chunkptr = binningBuffer(binning_chunk_size);
+-	BinningState binningState = BinningState::fromChunk(binning_chunkptr, num_rendered);
+-
+-	// For each instance to be rendered, produce adequate [ tile | depth ] key 
+-	// and corresponding dublicated Gaussian indices to be sorted
+-	// For each Gaus, the actual number of times it has participated in rendering (i.e., the number of tiles it covers) is generated as an instance, and the instance is sorted by the number of tiles it is on and the depth of the corresponding Gaus.
+-	duplicateWithKeys << <(P + 255) / 256, 256 >> > (
+-		P,
+-		geomState.means2D,
+-		geomState.depths,
+-		geomState.point_offsets,
+-		binningState.point_list_keys_unsorted,
+-		binningState.point_list_unsorted,
+-		radii,
+-// radii_x,
+-		tile_grid
+-		);
+-
+-	// Logarithm of the total number of tile grids in base 2, rounded up, e.g. if there are 100 grids, bit=7 (2^6=64,2^7=128)
+-	// Used to calculate the highest valid bit of the key, provided for cuda sorting (good for performance?).
+ 	int bit = getHigherMsb(tile_grid.x * tile_grid.y);
+-
+-	// Sort complete list of (duplicated) Gaussian indices by keys
+-	// Sort Gaus instances in ascending order, depth first, then tile number (i.e. same tile together, internally by depth).
+-	// Sorting is done to be able to generate back-indexed ranges, so that each tile can easily locate which instances it contains.
+-	cub::DeviceRadixSort::SortPairs(
+-		binningState.list_sorting_space,
+-		binningState.sorting_size,
+-		binningState.point_list_keys_unsorted, binningState.point_list_keys,
+-		binningState.point_list_unsorted, binningState.point_list,
+-		num_rendered, 0, 32 + bit/*The lower 32 bits are the depth, the complete comparison; the higher 32 bits of the tile number can be determined based on the total number of tiles to determine the maximum number to determine the comparison of its low bit can be*/);
+-
+-	// 各个像素的ranges初始化为(0,0)
++	int sort_end_bit = preprojected_2d ? bit : 32 + bit;
++	char* binning_size_ptr = nullptr;
++	if (preprojected_2d)
++		BinningState::fromChunk2D(binning_size_ptr, num_rendered);
++	else
++		BinningState::fromChunk(binning_size_ptr, num_rendered, 0, sort_end_bit);
++	size_t binning_chunk_size = (size_t)binning_size_ptr + 128;
++	char* binning_chunkptr = binningBuffer(binning_chunk_size);
++	BinningState binningState = preprojected_2d
++		? BinningState::fromChunk2D(binning_chunkptr, num_rendered)
++		: BinningState::fromChunk(binning_chunkptr, num_rendered, 0, sort_end_bit);
+ 	cudaMemset(imgState.ranges, 0, tile_grid.x * tile_grid.y * sizeof(uint2));
+-
+-	// Identify start and end of per-tile workloads in sorted list
+-	// Calculate ranges, the number of Gaus instances each tile contains
+-	// ranges.x: starting point of instance number
+-	// ranges.y: start of the instance number of the next tile, i.e. the end of the instance number of the current tile + 1.
+-	// Iterate through each sorted instance in parallel.
+-	// If it is the first, then ranges.x = 0 for the corresponding tile.
+-	// If it's a split point (i.e., its previous instance belongs to a previous tile, different from the one it belongs to), then ranges.y of the previous tile = ranges.x of the tile it belongs to = its idx
+-	// if it is the last one, then ranges.y of its corresponding tile = total number of instances (point times)
+-	if (num_rendered > 0)
+-		identifyTileRanges << <(num_rendered + 255) / 256, 256 >> > (
+-			num_rendered,
+-			binningState.point_list_keys,
+-			imgState.ranges
+-			);
++	if (preprojected_2d)
++	{
++		uint32_t tile_count = tile_grid.x * tile_grid.y;
++		countTileOverlaps2D << <tile_count, BLOCK_SIZE >> > (
++			P, geomState.means2D, radii, tile_grid, imgState.ranges);
++		prefixTileRanges2D << <1, 1 >> > (tile_count, imgState.ranges);
++		fillTilePointList2D << <tile_count, BLOCK_SIZE >> > (
++			P, geomState.means2D, radii, tile_grid,
++			imgState.ranges, binningState.point_list);
++	}
++	else
++	{
++		duplicateWithKeys << <(P + 255) / 256, 256 >> > (
++			P,
++			geomState.means2D,
++			geomState.depths,
++			geomState.point_offsets,
++			binningState.point_list_keys_unsorted,
++			binningState.point_list_unsorted,
++			radii,
++			tile_grid,
++			false);
++		cub::DeviceRadixSort::SortPairs(
++			binningState.list_sorting_space,
++			binningState.sorting_size,
++			binningState.point_list_keys_unsorted, binningState.point_list_keys,
++			binningState.point_list_unsorted, binningState.point_list,
++			num_rendered, 0, sort_end_bit);
++		if (num_rendered > 0)
++			identifyTileRanges << <(num_rendered + 255) / 256, 256 >> > (
++				num_rendered,
++				binningState.point_list_keys,
++				imgState.ranges,
++				false);
++	}
+ 
+ 	// Let each tile blend its range of Gaussians independently in parallel
+ 	const float* feature_ptr = colors_precomp != nullptr ? colors_precomp : geomState.rgb;
+@@ -415,10 +595,19 @@ void CudaRasterizer::Rasterizer::backward(
+ 	float* dL_dscale,
+ 	float* dL_drot,
+ 	float* dpx_dt,
+-	float* dpy_dt)
++	float* dpy_dt,
++	const bool preprojected_2d)
+ {
+-	GeometryState geomState = GeometryState::fromChunk(geom_buffer, P);
+-	BinningState binningState = BinningState::fromChunk(binning_buffer, R); // Get the number of Gaus instances R via ctx context
++	const dim3 tile_grid((width + BLOCK_X - 1) / BLOCK_X, (height + BLOCK_Y - 1) / BLOCK_Y, 1);
++	const dim3 block(BLOCK_X, BLOCK_Y, 1);
++	int bit = getHigherMsb(tile_grid.x * tile_grid.y);
++	int sort_end_bit = preprojected_2d ? bit : 32 + bit;
++	GeometryState geomState = preprojected_2d
++		? GeometryState::fromChunk2D(geom_buffer, P)
++		: GeometryState::fromChunk(geom_buffer, P);
++	BinningState binningState = preprojected_2d
++		? BinningState::fromChunk2D(binning_buffer, R)
++		: BinningState::fromChunk(binning_buffer, R, 0, sort_end_bit);
+ 	ImageState imgState = ImageState::fromChunk(img_buffer, width * height);
+ 
+ 	if (radii == nullptr)
+@@ -426,11 +615,6 @@ void CudaRasterizer::Rasterizer::backward(
+ 		radii = geomState.internal_radii;
+ 	}
+ 
+-	// Divide the tiles: the number of tiles in each dimension needs to be rounded up to 1 - no tails!
+-	// Divide in screen-space
+-	const dim3 tile_grid((width + BLOCK_X - 1) / BLOCK_X, (height + BLOCK_Y - 1) / BLOCK_Y, 1);
+-	const dim3 block(BLOCK_X, BLOCK_Y, 1);
+-
+ 	// Compute loss gradients w.r.t. 2D mean position, conic matrix,
+ 	// opacity and RGB of Gaussians from per-pixel loss gradients.
+ 	// If we were given precomputed colors and not SHs, use them.
+@@ -459,26 +643,41 @@ void CudaRasterizer::Rasterizer::backward(
+ 	// The covariance matrix may be pre-calculated from the full input, or it may be calculated from the input scale and rot inside the rasterizer, note that the two cases are handled differently.
+ 	// Generally the second one is used
+ 	const float* cov3D_ptr = (cov3D_precomp != nullptr) ? cov3D_precomp : geomState.cov3D;
+-	BACKWARD::preprocess(P, D, M,
+-		(float3*)means3D,
+-		radii,
+-		shs,
+-		geomState.clamped,
+-		(glm::vec3*)scales,
+-		(glm::vec4*)rotations,
+-		scale_modifier,
+-		cov3D_ptr,
+-		viewmatrix,
+-		width, height,
+-		(glm::vec3*)campos,
+-		(float3*)dL_dmean2D,
+-		dL_dconic,
+-		(glm::vec3*)dL_dmean3D,
+-		dL_dcolor,
+-		dL_dcov3D,
+-		dL_dsh,
+-		(glm::vec3*)dL_dscale,
+-		(glm::vec4*)dL_drot,
+-		(float3*)dpx_dt,
+-		(float3*)dpy_dt);
++	if (preprojected_2d)
++	{
++		BACKWARD::preprocess2D(
++			P,
++			(float3*)means3D,
++			radii,
++			cov3D_ptr,
++			(float3*)dL_dmean2D,
++			dL_dconic,
++			(glm::vec3*)dL_dmean3D,
++			dL_dcov3D);
++	}
++	else
++	{
++		BACKWARD::preprocess(P, D, M,
++			(float3*)means3D,
++			radii,
++			shs,
++			geomState.clamped,
++			(glm::vec3*)scales,
++			(glm::vec4*)rotations,
++			scale_modifier,
++			cov3D_ptr,
++			viewmatrix,
++			width, height,
++			(glm::vec3*)campos,
++			(float3*)dL_dmean2D,
++			dL_dconic,
++			(glm::vec3*)dL_dmean3D,
++			dL_dcolor,
++			dL_dcov3D,
++			dL_dsh,
++			(glm::vec3*)dL_dscale,
++			(glm::vec4*)dL_drot,
++			(float3*)dpx_dt,
++			(float3*)dpy_dt);
++	}
+ }
+diff --git a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h
+index 72a9bb1..9236289 100644
+--- a/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h
++++ b/submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h
+@@ -50,6 +50,7 @@ namespace CudaRasterizer
+ 		uint32_t* tiles_touched;
+ 
+ 		static GeometryState fromChunk(char*& chunk, size_t P);
++		static GeometryState fromChunk2D(char*& chunk, size_t P);
+ 	};
+ 
+ 	/**
+@@ -76,7 +77,12 @@ namespace CudaRasterizer
+ 		uint32_t* point_list;
+ 		char* list_sorting_space;
+ 
+-		static BinningState fromChunk(char*& chunk, size_t P);
++		static BinningState fromChunk(
++			char*& chunk,
++			size_t P,
++			int begin_bit = 0,
++			int end_bit = sizeof(uint64_t) * 8);
++		static BinningState fromChunk2D(char*& chunk, size_t P);
+ 	};
+ 
+ 	/**
+@@ -90,4 +96,4 @@ namespace CudaRasterizer
+ 		T::fromChunk(size, P);
+ 		return ((size_t)size) + 128;
+ 	}
+-};
+\ No newline at end of file
++};
+diff --git a/submodules/diff-gaussian-rasterization/diff_gaussian_rasterization/__init__.py b/submodules/diff-gaussian-rasterization/diff_gaussian_rasterization/__init__.py
+index 7f228ce..a7d577b 100644
+--- a/submodules/diff-gaussian-rasterization/diff_gaussian_rasterization/__init__.py
++++ b/submodules/diff-gaussian-rasterization/diff_gaussian_rasterization/__init__.py
+@@ -77,6 +77,7 @@ class _RasterizeGaussians(torch.autograd.Function):
+             raster_settings.campos,
+             raster_settings.prefiltered,
+             raster_settings.antialiasing,
++            raster_settings.preprojected_2d,
+             raster_settings.debug
+         )
+ 
+@@ -121,6 +122,7 @@ class _RasterizeGaussians(torch.autograd.Function):
+                 binningBuffer,
+                 imgBuffer,
+                 raster_settings.antialiasing,
++                raster_settings.preprojected_2d,
+                 raster_settings.debug)
+ 
+         # Compute gradients for relevant tensors by invoking backward method
+@@ -154,6 +156,7 @@ class GaussianRasterizationSettings(NamedTuple):
+     prefiltered : bool
+     debug : bool
+     antialiasing : bool
++    preprojected_2d : bool = False
+ 
+ class GaussianRasterizer(nn.Module):
+     def __init__(self, raster_settings):
+@@ -205,4 +208,3 @@ class GaussianRasterizer(nn.Module):
+             cov3D_precomp,
+             raster_settings, 
+         )
+-
+diff --git a/submodules/diff-gaussian-rasterization/rasterize_points.cu b/submodules/diff-gaussian-rasterization/rasterize_points.cu
+index 7a3c748..3bbcdb4 100644
+--- a/submodules/diff-gaussian-rasterization/rasterize_points.cu
++++ b/submodules/diff-gaussian-rasterization/rasterize_points.cu
+@@ -54,6 +54,7 @@ RasterizeGaussiansCUDA(
+ 	const torch::Tensor& campos,
+ 	const bool prefiltered,
+ 	const bool antialiasing,
++	const bool preprojected_2d,
+ 	const bool debug)
+ {
+   if (means3D.ndimension() != 2 || means3D.size(1) != 3) {
+@@ -69,10 +70,11 @@ RasterizeGaussiansCUDA(
+ 
+   torch::Tensor out_color = torch::full({NUM_CHANNELS, H, W}, 0.0, float_opts);
+   torch::Tensor out_invdepth = torch::full({0, H, W}, 0.0, float_opts);
+-  float* out_invdepthptr = nullptr;
+ 
+-  out_invdepth = torch::full({1, H, W}, 0.0, float_opts).contiguous();
+-  out_invdepthptr = out_invdepth.data<float>();
++  if (!preprojected_2d)
++  {
++    out_invdepth = torch::full({1, H, W}, 0.0, float_opts).contiguous();
++  }
+ 
+   torch::Tensor radii = torch::full({P}, 0, means3D.options().dtype(torch::kInt32));
+   
+@@ -114,6 +116,7 @@ RasterizeGaussiansCUDA(
+ 		viewmatrix.contiguous().data_ptr<float>(),
+ 		campos.contiguous().data_ptr<float>(),
+ 		prefiltered,
++		preprojected_2d,
+ 		out_color.contiguous().data_ptr<float>(),
+ 		radii.contiguous().data_ptr<int>());
+   }
+@@ -145,6 +148,7 @@ std::tuple<torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Te
+ 	const torch::Tensor& binningBuffer,
+ 	const torch::Tensor& imageBuffer,
+ 	const bool antialiasing,
++	const bool preprojected_2d,
+ 	const bool debug)
+ {
+   const int P = means3D.size(0);
+@@ -166,17 +170,6 @@ std::tuple<torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Te
+   torch::Tensor dL_dsh = torch::zeros({P, M, 3}, means3D.options());
+   torch::Tensor dL_dscales = torch::zeros({P, 3}, means3D.options());
+   torch::Tensor dL_drotations = torch::zeros({P, 4}, means3D.options());
+-  torch::Tensor dL_dinvdepths = torch::zeros({0, 1}, means3D.options());
+-  
+-  float* dL_dinvdepthsptr = nullptr;
+-  float* dL_dout_invdepthptr = nullptr;
+-  if(dL_dout_invdepth.size(0) != 0)
+-  {
+-	dL_dinvdepths = torch::zeros({P, 1}, means3D.options());
+-	dL_dinvdepths = dL_dinvdepths.contiguous();
+-	dL_dinvdepthsptr = dL_dinvdepths.data<float>();
+-	dL_dout_invdepthptr = dL_dout_invdepth.data<float>();
+-  }
+ 
+   if(P != 0)
+   {  
+@@ -210,7 +203,8 @@ std::tuple<torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Te
+ 		dL_dscales.contiguous().data_ptr<float>(),
+ 		dL_drotations.contiguous().data_ptr<float>(),
+ 		dpx_dt.contiguous().data_ptr<float>(),
+-		dpy_dt.contiguous().data_ptr<float>());
++		dpy_dt.contiguous().data_ptr<float>(),
++		preprojected_2d);
+   }
+ 
+   return std::make_tuple(dL_dmeans2D, dL_dcolors, dL_dopacity, dL_dmeans3D, dL_dcov3D, dL_dsh, dL_dscales, dL_drotations);
+diff --git a/submodules/diff-gaussian-rasterization/rasterize_points.h b/submodules/diff-gaussian-rasterization/rasterize_points.h
+index 82cbd4f..843b16c 100644
+--- a/submodules/diff-gaussian-rasterization/rasterize_points.h
++++ b/submodules/diff-gaussian-rasterization/rasterize_points.h
+@@ -36,6 +36,7 @@ RasterizeGaussiansCUDA(
+ 	const torch::Tensor& campos,
+ 	const bool prefiltered,
+ 	const bool antialiasing,
++	const bool preprojected_2d,
+ 	const bool debug);
+ 
+ std::tuple<torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor>
+@@ -63,6 +64,7 @@ std::tuple<torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Te
+ 	const torch::Tensor& binningBuffer,
+ 	const torch::Tensor& imageBuffer,
+ 	const bool antialiasing,
++	const bool preprojected_2d,
+ 	const bool debug);
+ 		
+ torch::Tensor markVisible(
+diff --git a/submodules/diff-gaussian-rasterization/setup.py b/submodules/diff-gaussian-rasterization/setup.py
+index bb7220d..f20b974 100644
+--- a/submodules/diff-gaussian-rasterization/setup.py
++++ b/submodules/diff-gaussian-rasterization/setup.py
+@@ -26,7 +26,14 @@ setup(
+             "cuda_rasterizer/backward.cu",
+             "rasterize_points.cu",
+             "ext.cpp"],
+-            extra_compile_args={"nvcc": ["-I" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "third_party/glm/")]})
++            extra_compile_args={
++                "nvcc": [
++                    "-allow-unsupported-compiler",
++                    "-I" + os.path.join(
++                        os.path.dirname(os.path.abspath(__file__)), "third_party/glm/"
++                    ),
++                ]
++            })
+         ],
+     cmdclass={
+         'build_ext': BuildExtension
