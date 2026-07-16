@@ -36,6 +36,11 @@ def parse_args():
     parser.add_argument(
         "--quantiles", type=float, nargs=4, default=(0.10, 0.35, 0.65, 0.90)
     )
+    parser.add_argument(
+        "--projection",
+        choices=("rectangular", "circular"),
+        default="rectangular",
+    )
     parser.add_argument("--dpi", type=int, default=320)
     return parser.parse_args()
 
@@ -160,73 +165,159 @@ def main():
             "ytick.labelsize": 9,
         }
     )
-    fig, axes = plt.subplots(4, 2, figsize=(13.0, 8.8), sharex=True, sharey=True)
-    extent = (-180, 180, 0, 90)
     image = None
-    for row_index, record in enumerate(records):
-        for column_index, canvas in enumerate(
-            (originals[row_index], warped[row_index])
-        ):
-            axis = axes[row_index, column_index]
-            image = axis.imshow(
-                canvas,
-                origin="lower",
-                extent=extent,
-                aspect="auto",
-                cmap="turbo",
-                vmin=0.0,
-                vmax=display_vmax,
-                interpolation="nearest",
+    if args.projection == "circular":
+        fig, axes = plt.subplots(
+            4,
+            2,
+            figsize=(8.8, 12.2),
+            subplot_kw={"projection": "polar"},
+        )
+        theta_edges = np.linspace(0.0, 2.0 * np.pi, 361)
+        radius_edges = np.linspace(0.0, 1.0, 91)
+        radius_grid, theta_grid = np.meshgrid(radius_edges, theta_edges)
+        outline_theta = np.linspace(0.0, 2.0 * np.pi, 721)
+        for row_index, record in enumerate(records):
+            for column_index, canvas in enumerate(
+                (originals[row_index], warped[row_index])
+            ):
+                axis = axes[row_index, column_index]
+                image = axis.pcolormesh(
+                    theta_grid,
+                    radius_grid,
+                    np.flipud(canvas).T,
+                    cmap="turbo",
+                    shading="flat",
+                    vmin=0.0,
+                    vmax=display_vmax,
+                    rasterized=True,
+                )
+                axis.set_ylim(0.0, 1.0)
+                axis.grid(False)
+                axis.set_axis_off()
+                axis.plot(
+                    outline_theta,
+                    np.ones_like(outline_theta),
+                    color="#303030",
+                    linewidth=0.65,
+                )
+            axes[row_index, 0].text(
+                0.5,
+                -0.075,
+                f"Tx {record['dataset_index']}  |  q={record['selection_quantile']:.2f}",
+                transform=axes[row_index, 0].transAxes,
+                ha="center",
+                va="top",
+                fontsize=10,
+                fontweight="bold",
             )
-            axis.set_xlim(-180, 180)
-            axis.set_ylim(0, 90)
-            axis.set_xticks((-180, -90, 0, 90, 180))
-            axis.set_yticks((0, 45, 90))
-            axis.grid(False)
-            for spine in axis.spines.values():
-                spine.set_linewidth(0.8)
-
-        axes[row_index, 0].text(
-            0.012,
-            0.92,
-            f"Tx {record['dataset_index']}  |  q={record['selection_quantile']:.2f}",
-            transform=axes[row_index, 0].transAxes,
-            ha="left",
-            va="top",
-            color="white",
-            fontsize=9.5,
+            axes[row_index, 1].text(
+                0.5,
+                -0.075,
+                f"pair MSE {record['prediction_pair_mse']:.2e}",
+                transform=axes[row_index, 1].transAxes,
+                ha="center",
+                va="top",
+                fontsize=10,
+                fontweight="bold",
+            )
+        axes[0, 0].set_title("Before warp", fontweight="bold", pad=16)
+        axes[0, 1].set_title(
+            f"After sinusoidal warp ($a={args.amplitude:.2f}$)",
             fontweight="bold",
-            bbox={"facecolor": "black", "alpha": 0.55, "pad": 2.5, "edgecolor": "none"},
+            pad=16,
         )
-        axes[row_index, 1].text(
-            0.988,
-            0.92,
-            f"pair MSE {record['prediction_pair_mse']:.2e}",
-            transform=axes[row_index, 1].transAxes,
-            ha="right",
-            va="top",
-            color="white",
-            fontsize=9.5,
+        fig.subplots_adjust(
+            left=0.055,
+            right=0.945,
+            top=0.955,
+            bottom=0.075,
+            hspace=0.20,
+            wspace=0.12,
+        )
+        colorbar_axis = fig.add_axes((0.24, 0.026, 0.52, 0.014))
+    else:
+        fig, axes = plt.subplots(
+            4, 2, figsize=(13.0, 8.8), sharex=True, sharey=True
+        )
+        extent = (-180, 180, 0, 90)
+        for row_index, record in enumerate(records):
+            for column_index, canvas in enumerate(
+                (originals[row_index], warped[row_index])
+            ):
+                axis = axes[row_index, column_index]
+                image = axis.imshow(
+                    canvas,
+                    origin="lower",
+                    extent=extent,
+                    aspect="auto",
+                    cmap="turbo",
+                    vmin=0.0,
+                    vmax=display_vmax,
+                    interpolation="nearest",
+                )
+                axis.set_xlim(-180, 180)
+                axis.set_ylim(0, 90)
+                axis.set_xticks((-180, -90, 0, 90, 180))
+                axis.set_yticks((0, 45, 90))
+                axis.grid(False)
+                for spine in axis.spines.values():
+                    spine.set_linewidth(0.8)
+            axes[row_index, 0].text(
+                0.012,
+                0.92,
+                f"Tx {record['dataset_index']}  |  q={record['selection_quantile']:.2f}",
+                transform=axes[row_index, 0].transAxes,
+                ha="left",
+                va="top",
+                color="white",
+                fontsize=9.5,
+                fontweight="bold",
+                bbox={
+                    "facecolor": "black",
+                    "alpha": 0.55,
+                    "pad": 2.5,
+                    "edgecolor": "none",
+                },
+            )
+            axes[row_index, 1].text(
+                0.988,
+                0.92,
+                f"pair MSE {record['prediction_pair_mse']:.2e}",
+                transform=axes[row_index, 1].transAxes,
+                ha="right",
+                va="top",
+                color="white",
+                fontsize=9.5,
+                fontweight="bold",
+                bbox={
+                    "facecolor": "black",
+                    "alpha": 0.55,
+                    "pad": 2.5,
+                    "edgecolor": "none",
+                },
+            )
+            axes[row_index, 0].set_ylabel("Elevation (deg)")
+        axes[0, 0].set_title("Before warp", fontweight="bold", pad=8)
+        axes[0, 1].set_title(
+            f"After sinusoidal warp ($a={args.amplitude:.2f}$)",
             fontweight="bold",
-            bbox={"facecolor": "black", "alpha": 0.55, "pad": 2.5, "edgecolor": "none"},
+            pad=8,
         )
-        axes[row_index, 0].set_ylabel("Elevation (deg)")
+        axes[-1, 0].set_xlabel("Azimuth (deg)")
+        axes[-1, 1].set_xlabel("Azimuth (deg)")
+        for row_index in range(4):
+            axes[row_index, 1].tick_params(labelleft=False)
+        fig.subplots_adjust(
+            left=0.075,
+            right=0.975,
+            top=0.93,
+            bottom=0.105,
+            hspace=0.24,
+            wspace=0.06,
+        )
+        colorbar_axis = fig.add_axes((0.26, 0.035, 0.48, 0.018))
 
-    axes[0, 0].set_title("Before warp", fontweight="bold", pad=8)
-    axes[0, 1].set_title(
-        f"After sinusoidal warp ($a={args.amplitude:.2f}$)",
-        fontweight="bold",
-        pad=8,
-    )
-    axes[-1, 0].set_xlabel("Azimuth (deg)")
-    axes[-1, 1].set_xlabel("Azimuth (deg)")
-    for row_index in range(4):
-        axes[row_index, 1].tick_params(labelleft=False)
-
-    fig.subplots_adjust(
-        left=0.075, right=0.975, top=0.93, bottom=0.105, hspace=0.24, wspace=0.06
-    )
-    colorbar_axis = fig.add_axes((0.26, 0.035, 0.48, 0.018))
     colorbar = fig.colorbar(image, cax=colorbar_axis, orientation="horizontal")
     colorbar.set_label("Rendered spatial-spectrum magnitude", labelpad=4)
     colorbar.ax.tick_params(labelsize=9)
@@ -254,6 +345,7 @@ def main():
         "display_vmin": 0.0,
         "display_vmax_percentile": 99.8,
         "display_vmax": display_vmax,
+        "projection": args.projection,
         "records": records,
         "outputs": {
             "png": str(png_path),

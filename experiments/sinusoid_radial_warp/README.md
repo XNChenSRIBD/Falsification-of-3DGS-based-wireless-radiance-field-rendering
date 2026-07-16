@@ -99,11 +99,13 @@ python radial_warp/plot_sinusoid_spectrum_pairs.py \
   --summary-json /path/to/sinusoid_full1225/summary.json \
   --output-stem /path/to/sinusoid_a0p25_spectrum_pairs \
   --amplitude 0.25 \
-  --quantiles 0.10 0.35 0.65 0.90
+  --quantiles 0.10 0.35 0.65 0.90 \
+  --projection circular
 ```
 
 The two columns share one color scale. The script saves PNG, PDF, NPZ, and
 JSON outputs and records the selected Tx indices and recomputed pair metrics.
+Use `--projection rectangular` to recover the azimuth-elevation canvas view.
 
 Run the formula and immutability tests from the patched WRF-GS+ root:
 
