@@ -89,6 +89,22 @@ over all 1,225 official test Tx positions. Output includes per-Tx CSV data,
 aggregate CSV/JSON summaries, the active Gaussian count, radial extent, and a
 checkpoint-immutability check.
 
+To render a publication-ready 4-by-2 before/after comparison, select four
+representative Tx samples from the full-sweep pair-MSE distribution:
+
+```bash
+python radial_warp/plot_sinusoid_spectrum_pairs.py \
+  --config /path/to/radial_warp_nerf2_n50.yaml \
+  --per-tx-csv /path/to/sinusoid_full1225/per_tx_mse.csv \
+  --summary-json /path/to/sinusoid_full1225/summary.json \
+  --output-stem /path/to/sinusoid_a0p25_spectrum_pairs \
+  --amplitude 0.25 \
+  --quantiles 0.10 0.35 0.65 0.90
+```
+
+The two columns share one color scale. The script saves PNG, PDF, NPZ, and
+JSON outputs and records the selected Tx indices and recomputed pair metrics.
+
 Run the formula and immutability tests from the patched WRF-GS+ root:
 
 ```bash
