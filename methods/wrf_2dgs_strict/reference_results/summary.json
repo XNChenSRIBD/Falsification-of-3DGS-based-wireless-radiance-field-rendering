@@ -1,0 +1,41 @@
+{
+  "dataset": "NeRF2 RFID",
+  "split_protocol": "nested farthest-point sampling from the official train pool; fixed official 1225-Tx test set",
+  "metric_protocol": "per-spectrum MSE, PSNR(data_range=1.0), and skimage SSIM(data_range=1.0)",
+  "hardware": "NVIDIA RTX A5000",
+  "timing_scope": "Tx query + direct 2D CUDA rasterization + complex magnitude",
+  "runs": [
+    {
+      "split": "k0050",
+      "train_tx": 50,
+      "iterations": 20000,
+      "initial_gaussians": 100000,
+      "final_gaussians": 53702,
+      "total_parameters": 1047899,
+      "mse_mean": 0.02603053883540121,
+      "mse_p50": 0.020158616825938225,
+      "psnr_mean_db": 16.825483761336134,
+      "psnr_p50_db": 16.955392778965663,
+      "ssim_mean": 0.6120056329184063,
+      "ssim_p50": 0.6257889532446096,
+      "ms_per_tx": 13.247835693359375,
+      "selection": "best observed N=50 full run by mean MSE"
+    },
+    {
+      "split": "k0200",
+      "train_tx": 200,
+      "iterations": 20000,
+      "initial_gaussians": 200000,
+      "final_gaussians": 45865,
+      "total_parameters": 977366,
+      "mse_mean": 0.020735588281757523,
+      "mse_p50": 0.015825383365154266,
+      "psnr_mean_db": 18.16880743746221,
+      "psnr_p50_db": 18.006457410725005,
+      "ssim_mean": 0.6732150987683752,
+      "ssim_p50": 0.6797008061860366,
+      "ms_per_tx": 9.2992919921875,
+      "selection": "capacity sweep selected initial M=200000"
+    }
+  ]
+}

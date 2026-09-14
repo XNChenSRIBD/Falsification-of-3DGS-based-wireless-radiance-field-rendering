@@ -16,9 +16,11 @@ methods/
   knn_coef/       NeRF2 Tier-0 and Sionna kNN-coef implementations
   gsrf/           GSRF source plus our RFID evaluation/timing changes
   wrfgsplus/      WRF-GS+ source plus GSRF-style metrics/timing scripts
+  wrf_2dgs_strict/ strict WRF-style 3D-to-2D Gaussian conversion
 experiments/
   rfid_sample_scale_experiments/   NeRF2 split, queue, timing, collection
   sionna_nerf2_pseudospectrum/     Sionna scene/data generation
+  sinusoid_radial_warp/             fixed-Rx WRF-GS+ identifiability audit
 datasets/
   nerf2/s23-dataset.tar.gz
   sionna_c1_tx2000/                2000 spectra, coordinates, fixed split
@@ -113,6 +115,24 @@ Sionna C1, 200 train / 1800 test:
 Detailed p50/p95 values, per-sample CSV files, CDF plots, and timing metadata
 are preserved under `results/`.
 
+## Additional falsification experiments
+
+[`methods/wrf_2dgs_strict`](methods/wrf_2dgs_strict/README.md) contains the
+final strict WRF-style 2D Gaussian implementation. It retains the WRF-GS+
+Tx-query MLP, loss, initialization, and densification policy while removing
+per-forward 3D projection, depth, and radix sorting. A guarded installer and
+the direct-2D CUDA patch make the N=50/N=200 capacity experiments reproducible.
+
+[`experiments/sinusoid_radial_warp`](experiments/sinusoid_radial_warp/README.md)
+contains the fixed-Rx radial non-identifiability test. It retrains the exact
+N=50 split while preserving both Gaussian and Tx-query MLP checkpoints, then
+evaluates monotonic sinusoidal range warps over all 1,225 official test Tx
+positions. Per-Tx and aggregate reference results are included.
+
+Use separate clean WRF-GS+ checkouts for these experiments. The strict 2DGS
+checkout uses a specialized direct-2D CUDA rasterizer; the warp audit must
+retain the standard 3D spherical rasterizer.
+
 ## Provenance and licensing
 
 - GSRF source is redistributed under its BSD-3-Clause license.
@@ -121,4 +141,3 @@ are preserved under `results/`.
   installation and remain subject to the relevant upstream scene/assets terms.
 - Dataset redistribution terms remain those of the original dataset providers;
   see `datasets/README.md` before further redistribution.
-

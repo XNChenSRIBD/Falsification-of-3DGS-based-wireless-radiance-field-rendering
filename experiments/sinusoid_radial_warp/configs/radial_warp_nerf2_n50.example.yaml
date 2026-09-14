@@ -1,0 +1,33 @@
+project_root: /path/to/wrfgsplus-warp
+data_workdir: /path/to/n50-wrf-workdir
+model_dir: /path/to/n50-model
+checkpoint: /path/to/n50-model/chkpnt30000.pth
+deform_checkpoint: /path/to/n50-model/deform/iteration_30000/deform.pth
+baseline_reference: /path/to/n50-model/eval_gsrf_metrics/gsrf_style_summary.json
+output: /path/to/radial-warp-output
+data_artifacts:
+  train_index: /path/to/n50-wrf-workdir/data_test200/train_index.txt
+  test_index: /path/to/n50-wrf-workdir/data_test200/test_index.txt
+  tx_positions: /path/to/n50-wrf-workdir/data_test200/tx_pos.csv
+  gateway: /path/to/n50-wrf-workdir/data_test200/gateway_info.yml
+  point_cloud: /path/to/n50-wrf-workdir/data_test200/points3D.ply
+  spectra: /path/to/n50-wrf-workdir/data_test200/spectrum
+data_hashes:
+  train_index_sha256: c4bdc9b5463bbef1ace783c2f7b4f04149c9f3ec8ad752246bc5812a6ea7ac85
+  test_index_sha256: e0c80e9886dad323d4ba392f76fd14b15e3ad0e1828fc1c60db33a23ab6cdc54
+  tx_positions_sha256: c7f560952555ae95b05ba3663d0212baaa8c62e80073be32d67098f2e943f885
+  gateway_sha256: e04ec8dba6f4828898c6f4245cfb55283c75e94d46bac33d07382ee5c1dd182a
+  point_cloud_sha256: 6e0c45d02fa7f57b3c506ba43cf23c2bfe4b86159da82545cefcdba5c5d2a1cf
+  spectra_filehash_manifest_sha256: 5f8546995dda6fa917477ef9e7b77152df506eb987c9cc33a81a42470840bda8
+sample_counts:
+  train: 50
+  test: 1225
+  all_tx: 6123
+iteration: 30000
+seed: 0
+gpu: 0
+audit_tx_count: 10
+projection_subset_size: 20000
+ssim_workers: 16
+lambda_candidates: [0.50, 0.67, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50, 2.00]
+supplemental_lambdas: [0.95, 0.975, 0.99, 0.995, 0.999, 0.9995, 1.0005, 1.001, 1.005, 1.01, 1.015, 1.02, 1.025, 1.05]
